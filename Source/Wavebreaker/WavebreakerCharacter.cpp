@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WavebreakerCharacter.h"
 #include "Camera/CameraComponent.h"
@@ -9,6 +9,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Animation/AnimInstance.h"   // Montage_Play, Montage_SetEndDelegate
+#include "Animation/AnimMontage.h"    // UAnimMontage 타입 정의
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -84,12 +86,22 @@ void AWavebreakerCharacter::SetupPlayerInputComponent(class UInputComponent* Pla
 		//Looking
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AWavebreakerCharacter::Look);
 
+		//Attacking
+		// Started = 누른 순간 한 번만. (Triggered면 누르고 있는 동안 매 프레임 호출돼서 연타가 됨)
+		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Started, this, &AWavebreakerCharacter::Attack);
+
 	}
 
 }
 
 void AWavebreakerCharacter::Move(const FInputActionValue& Value)
 {
+	// 공격 중에는 이동 입력 무시 (이동 기능 자체를 끄면 루트 모션·중력까지 꺼지므로 입력만 막음)
+	if (bIsAttacking)
+	{
+		return;
+	}
+
 	// input is a Vector2D
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
@@ -124,6 +136,43 @@ void AWavebreakerCharacter::Look(const FInputActionValue& Value)
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////
+// Attack
 
+void AWavebreakerCharacter::Attack()
+{
+	// 이미 공격 중이면 무시 (안 막으면 몽타주가 처음부터 다시 재생돼서 동작이 끊김)
+	// 몽타주가 비어 있으면 무시 (BP에서 지정 안 했을 때 크래시 방지)
+	if (bIsAttacking || AttackMontage == nullptr)
+	{
+		return;
+	}
 
+	// 몽타주는 메시에 붙은 ABP(ABP_Clown)가 재생함 → 그 인스턴스를 꺼냄
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (AnimInstance == nullptr)
+	{
+		return;
+	}
 
+	// 반환값 = 재생 길이. 0 이하면 재생 실패(뼈대 불일치, Slot 없음 등) → 공격 상태로 만들지 않음
+	if (AnimInstance->Montage_Play(AttackMontage) > 0.f)
+	{
+		bIsAttacking = true;
+
+		// 달리다가 공격하면 이전 속도로 미끄러지므로 즉시 멈춤
+		GetCharacterMovement()->StopMovementImmediately();
+
+		// "몽타주가 끝나면 OnAttackMontageEnded 불러 줘" 등록
+		// FOnMontageEnded는 DYNAMIC이 아닌 델리게이트 → AddDynamic이 아니라 BindUObject, UFUNCTION 불필요
+		FOnMontageEnded EndDelegate;
+		EndDelegate.BindUObject(this, &AWavebreakerCharacter::OnAttackMontageEnded);
+		AnimInstance->Montage_SetEndDelegate(EndDelegate, AttackMontage);
+	}
+}
+
+void AWavebreakerCharacter::OnAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	// 끝났든(Completed) 끊겼든(Interrupted) 다시 공격·이동 가능하게
+	bIsAttacking = false;
+}
