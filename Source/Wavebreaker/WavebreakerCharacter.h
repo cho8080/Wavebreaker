@@ -43,6 +43,10 @@ class AWavebreakerCharacter : public ACharacter
 
 public:
 	AWavebreakerCharacter();
+
+	/** 데미지를 받으면 엔진이 호출 (BP의 Event AnyDamage에 해당) */
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
+		class AController* EventInstigator, AActor* DamageCauser) override;
 	
 
 protected:
@@ -67,6 +71,16 @@ protected:
 
 	/** 몽타주가 끝나거나 끊겼을 때 호출 (FOnMontageEnded가 정한 매개변수 모양) */
 	void OnAttackMontageEnded(class UAnimMontage* Montage, bool bInterrupted);
+
+	// ── 체력 ──
+
+	/** 최대 체력. BP에서 조절 가능 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Combat)
+	float MaxHealth = 100.f;
+
+	/** 현재 체력. 게임이 바꾸는 값이라 BP에서는 읽기만 */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = Combat)
+	float Health = 0.f;
 			
 
 protected:

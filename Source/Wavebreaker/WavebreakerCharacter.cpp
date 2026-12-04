@@ -11,6 +11,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "Animation/AnimInstance.h"   // Montage_Play, Montage_SetEndDelegate
 #include "Animation/AnimMontage.h"    // UAnimMontage 타입 정의
+#include "Engine/DamageEvents.h"      // FDamageEvent (UE 5.1부터 이 헤더로 분리됨)
+#include "Engine/Engine.h"            // GEngine (화면 디버그 출력)
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -57,6 +59,9 @@ void AWavebreakerCharacter::BeginPlay()
 {
 	// Call the base class  
 	Super::BeginPlay();
+
+	// 시작할 때 체력 가득. (생성자가 아니라 여기서 하는 이유: BP에서 MaxHealth를 바꿔도 그 값으로 채워지게)
+	Health = MaxHealth;
 
 	//Add Input Mapping Context
 	if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
@@ -175,4 +180,30 @@ void AWavebreakerCharacter::OnAttackMontageEnded(UAnimMontage* Montage, bool bIn
 {
 	// 끝났든(Completed) 끊겼든(Interrupted) 다시 공격·이동 가능하게
 	bIsAttacking = false;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Health
+
+float AWavebreakerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
+	AController* EventInstigator, AActor* DamageCauser)
+{
+	// 부모 처리 먼저: 실제 적용할 데미지를 계산하고, BP의 Event AnyDamage도 여기서 불림
+	const float ActualDamage = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	if (ActualDamage <= 0.f)
+	{
+		return 0.f;
+	}
+
+	// 0 아래로 내려가지 않게 Clamp
+	Health = FMath::Clamp(Health - ActualDamage, 0.f, MaxHealth);
+
+	// 확인용 화면 출력 (나중에 체력바 UI가 생기면 지움)
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 1.5f, FColor::Green,
+			FString::Printf(TEXT("Player HP: %.0f"), Health));
+	}
+
+	return ActualDamage;
 }
