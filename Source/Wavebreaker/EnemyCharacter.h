@@ -1,0 +1,88 @@
+﻿// Wavebreaker - 적 기본 클래스
+// 로직(감지·추적·공격·데미지)은 C++, 메시·애니메이션·몽타주는 BP 자식에서 지정
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "AITypes.h"                              // FAIRequestID (HandleMoveCompleted 매개변수)
+#include "Navigation/PathFollowingComponent.h"    // EPathFollowingResult (HandleMoveCompleted 매개변수)
+#include "Animation/AnimInstance.h"               // FBranchingPointNotifyPayload (HandleMontageNotifyBegin 매개변수)
+#include "EnemyCharacter.generated.h"             // 항상 include 중 마지막
+
+class UPawnSensingComponent;
+class UAnimMontage;
+
+UCLASS()
+class WAVEBREAKER_API AEnemyCharacter : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AEnemyCharacter();
+
+protected:
+	virtual void BeginPlay() override;
+
+	// ── 컴포넌트 ──
+
+	/** 적의 눈. 시야 안에 플레이어가 들어오면 OnSeePawn을 방송 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI")
+	UPawnSensingComponent* PawnSensing;
+
+	// ── 설정값 (BP 자식에서 적 종류별로 조절) ──
+
+	/** 공격 몽타주 (BP에서 지정, Montage Notify "Hit" 필요) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	UAnimMontage* AttackMontage;
+
+	/** Hit 순간 플레이어가 이 거리 안에 있어야 맞음 (액터 중심 간 거리라서, 덩치 큰 적은 크게) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float AttackRange = 250.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float AttackDamage = 10.f;
+
+	/** 공격이 끝나고 다음 공격까지 쉬는 시간 (BP의 Delay) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float AttackCooldown = 0.5f;
+
+	/** 플레이어와 이만큼 가까워지면 "도착"으로 봄 (캡슐끼리 닿은 뒤 추가 거리) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")
+	float AcceptanceRadius = 50.f;
+
+	// ── 상태 ──
+
+	/** 쫓아가는 대상 (BP의 TargetPlayer) */
+	UPROPERTY(VisibleInstanceOnly, Category = "AI")
+	APawn* TargetPlayer = nullptr;
+
+	bool bIsAttacking = false;
+
+	FTimerHandle AttackCooldownTimer;
+
+	// ── 이벤트 받는 함수 (델리게이트에 등록) ──
+
+	/** PawnSensing이 누군가를 봤을 때 (BP의 On See Pawn). AddDynamic용이라 UFUNCTION 필수 */
+	UFUNCTION()
+	void OnSeePawn(APawn* SeenPawn);
+
+	/** AI 이동이 끝났을 때 (BP AI MoveTo의 On Success). AddDynamic용이라 UFUNCTION 필수 */
+	UFUNCTION()
+	void HandleMoveCompleted(FAIRequestID RequestID, EPathFollowingResult::Type Result);
+
+	/** 몽타주가 Montage Notify를 지날 때 (BP Play Montage의 On Notify Begin). UFUNCTION 필수 */
+	UFUNCTION()
+	void HandleMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
+
+	// ── 공격 ──
+
+	/** BP의 Attack 커스텀 이벤트 */
+	void Attack();
+
+	/** 몽타주 종료 (BindUObject용이라 UFUNCTION 불필요) */
+	void OnAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+
+	/** 쿨다운 뒤 공격 가능 상태로 */
+	void ResetAttack();
+};
