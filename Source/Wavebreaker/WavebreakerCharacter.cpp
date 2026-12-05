@@ -13,6 +13,10 @@
 #include "Animation/AnimMontage.h"    // UAnimMontage 타입 정의
 #include "Engine/DamageEvents.h"      // FDamageEvent (UE 5.1부터 이 헤더로 분리됨)
 #include "Engine/Engine.h"            // GEngine (화면 디버그 출력)
+#include "Kismet/GameplayStatics.h"   // ApplyDamage
+#include "Engine/World.h"              // OverlapMultiByObjectType, FOverlapResult
+#include "DrawDebugHelpers.h"         // DrawDebugSphere (판정 범위 확인용)
+#include "EnemyCharacter.h"           // 맞은 대상이 적인지 Cast
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -62,6 +66,13 @@ void AWavebreakerCharacter::BeginPlay()
 
 	// 시작할 때 체력 가득. (생성자가 아니라 여기서 하는 이유: BP에서 MaxHealth를 바꿔도 그 값으로 채워지게)
 	Health = MaxHealth;
+
+	// "몽타주가 Montage Notify를 지나면 HandleMontageNotifyBegin 불러 줘" (적과 같은 방식)
+	// 생성자가 아니라 BeginPlay: 이때는 메시에 ABP_Clown 인스턴스가 만들어져 있음
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->OnPlayMontageNotifyBegin.AddDynamic(this, &AWavebreakerCharacter::HandleMontageNotifyBegin);
+	}
 
 	//Add Input Mapping Context
 	if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
@@ -180,6 +191,54 @@ void AWavebreakerCharacter::OnAttackMontageEnded(UAnimMontage* Montage, bool bIn
 {
 	// 끝났든(Completed) 끊겼든(Interrupted) 다시 공격·이동 가능하게
 	bIsAttacking = false;
+}
+
+void AWavebreakerCharacter::HandleMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	// Montage Notify마다 불리므로 "Hit"만 골라냄
+	if (NotifyName != FName(TEXT("Hit")))
+	{
+		return;
+	}
+
+	// 판정 구의 중심 = 내 위치에서 바라보는 방향으로 AttackForwardOffset만큼 앞
+	const FVector Center = GetActorLocation() + GetActorForwardVector() * AttackForwardOffset;
+
+	// 이 구와 겹치는 Pawn 타입 충돌체를 전부 찾기 (적 캡슐은 Pawn 타입)
+	// 적은 '한 명'이 아니라 '범위 안 여러 명'을 때려야 해서, 적처럼 거리 하나로 재지 않고 구로 겹침 검사
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);   // 내 캡슐은 제외
+
+	GetWorld()->OverlapMultiByObjectType(
+		Overlaps,
+		Center,
+		FQuat::Identity,                             // 구라서 회전 의미 없음
+		FCollisionObjectQueryParams(ECC_Pawn),       // Pawn 타입만
+		FCollisionShape::MakeSphere(AttackRadius),
+		Params);
+
+	if (bDrawAttackDebug)
+	{
+		DrawDebugSphere(GetWorld(), Center, AttackRadius, 16, FColor::Red, false, 1.f);
+	}
+
+	// 한 적이 캡슐·메시 등 여러 충돌체로 겹칠 수 있음 → TSet으로 같은 적은 한 번만
+	TSet<AEnemyCharacter*> HitEnemies;
+	for (const FOverlapResult& Result : Overlaps)
+	{
+		AEnemyCharacter* Enemy = Cast<AEnemyCharacter>(Result.GetActor());
+		if (Enemy && !Enemy->IsDead())
+		{
+			HitEnemies.Add(Enemy);
+		}
+	}
+
+	// 데미지 전달 → 엔진이 각 적의 TakeDamage를 호출
+	for (AEnemyCharacter* Enemy : HitEnemies)
+	{
+		UGameplayStatics::ApplyDamage(Enemy, AttackDamage, GetController(), this, UDamageType::StaticClass());
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

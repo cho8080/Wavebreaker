@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
+#include "Animation/AnimInstance.h"   // FBranchingPointNotifyPayload (HandleMontageNotifyBegin 매개변수, UFUNCTION이라 헤더에 필요)
 #include "WavebreakerCharacter.generated.h"
 
 
@@ -71,6 +72,26 @@ protected:
 
 	/** 몽타주가 끝나거나 끊겼을 때 호출 (FOnMontageEnded가 정한 매개변수 모양) */
 	void OnAttackMontageEnded(class UAnimMontage* Montage, bool bInterrupted);
+
+	/** 한 번 휘두를 때 데미지 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Combat)
+	float AttackDamage = 25.f;
+
+	/** 판정 구의 중심을 몸 앞쪽 몇 cm에 둘지 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Combat)
+	float AttackForwardOffset = 120.f;
+
+	/** 판정 구의 반지름 (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Combat)
+	float AttackRadius = 100.f;
+
+	/** 판정 범위를 화면에 빨간 구로 그릴지 (범위 맞출 때만 켜기) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Combat)
+	bool bDrawAttackDebug = true;
+
+	/** 공격 몽타주의 "Hit" 노티파이 순간 호출 → 앞쪽 범위 안의 적에게 데미지. AddDynamic용이라 UFUNCTION 필수 */
+	UFUNCTION()
+	void HandleMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload);
 
 	// ── 체력 ──
 

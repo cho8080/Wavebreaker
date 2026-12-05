@@ -9,6 +9,8 @@
 #include "TimerManager.h"
 #include "Engine/Engine.h"            // GEngine (디버그 출력)
 #include "WavebreakerCharacter.h"     // 플레이어 C++ 클래스 (Cast용)
+#include "Components/CapsuleComponent.h"  // 죽을 때 캡슐 충돌 끄기
+#include "Engine/DamageEvents.h"          // FDamageEvent (TakeDamage 매개변수)
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -34,6 +36,9 @@ void AEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 시작할 때 체력 가득 (BP에서 MaxHealth를 바꿔도 그 값으로 채워지게 BeginPlay에서)
+	Health = MaxHealth;
+
 	// 델리게이트 등록은 BeginPlay에서 한 번만 (생성자 X, 여러 번 X → 중복 호출 버그)
 
 	// ① "누굴 보면 OnSeePawn 불러 줘"
@@ -58,8 +63,8 @@ void AEnemyCharacter::BeginPlay()
 
 void AEnemyCharacter::OnSeePawn(APawn* SeenPawn)
 {
-	// 공격 중이면 추적 안 함 (BP: Branch NOT bIsAttacking)
-	if (bIsAttacking)
+	// 죽었거나 공격 중이면 추적 안 함 (BP: Branch NOT bIsAttacking)
+	if (bIsDead || bIsAttacking)
 	{
 		return;
 	}
@@ -98,7 +103,7 @@ void AEnemyCharacter::HandleMoveCompleted(FAIRequestID RequestID, EPathFollowing
 
 void AEnemyCharacter::Attack()
 {
-	if (bIsAttacking || TargetPlayer == nullptr || AttackMontage == nullptr)
+	if (bIsDead || bIsAttacking || TargetPlayer == nullptr || AttackMontage == nullptr)
 	{
 		return;
 	}
@@ -154,7 +159,7 @@ void AEnemyCharacter::ResetAttack()
 void AEnemyCharacter::HandleMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)
 {
 	// 몽타주의 모든 Montage Notify마다 불리므로 "Hit"만 골라냄 (BP: Notify Name == Hit)
-	if (NotifyName != FName(TEXT("Hit")) || TargetPlayer == nullptr)
+	if (bIsDead || NotifyName != FName(TEXT("Hit")) || TargetPlayer == nullptr)
 	{
 		return;
 	}
@@ -167,4 +172,75 @@ void AEnemyCharacter::HandleMontageNotifyBegin(FName NotifyName, const FBranchin
 
 	// 데미지 전달 → 엔진이 플레이어의 TakeDamage를 호출 (적은 플레이어 체력 코드를 몰라도 됨)
 	UGameplayStatics::ApplyDamage(TargetPlayer, AttackDamage, GetController(), this, UDamageType::StaticClass());
+}
+
+// ─────────────────────────────────────────────
+// 피격·죽음
+// ─────────────────────────────────────────────
+
+float AEnemyCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
+	AController* EventInstigator, AActor* DamageCauser)
+{
+	// 이미 죽었으면 더 맞지 않음 (시체를 때려서 Die가 두 번 불리는 것 방지)
+	if (bIsDead)
+	{
+		return 0.f;
+	}
+
+	// 부모 처리 먼저: 실제 적용할 데미지 계산 + BP의 Event AnyDamage 호출
+	const float ActualDamage = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	if (ActualDamage <= 0.f)
+	{
+		return 0.f;
+	}
+
+	Health = FMath::Clamp(Health - ActualDamage, 0.f, MaxHealth);
+
+	// 확인용 화면 출력 (머리 위 체력바가 생기면 지움)
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 1.5f, FColor::Red,
+			FString::Printf(TEXT("%s HP: %.0f"), *GetName(), Health));
+	}
+
+	if (Health <= 0.f)
+	{
+		Die();
+	}
+
+	return ActualDamage;
+}
+
+void AEnemyCharacter::Die()
+{
+	bIsDead = true;
+
+	// ① 생각 멈추기: 공격 쿨다운 타이머 취소, 시야 감지 끄기
+	GetWorldTimerManager().ClearTimer(AttackCooldownTimer);
+	PawnSensing->SetSensingUpdatesEnabled(false);
+
+	// ② 움직임 멈추기: 진행 중인 AI 이동 취소 → 이동 컴포넌트 자체를 정지(MOVE_None)
+	//    MOVE_None은 걷기뿐 아니라 중력도 멈추므로, 아래에서 충돌을 꺼도 바닥으로 떨어지지 않음
+	if (AAIController* AICon = Cast<AAIController>(GetController()))
+	{
+		AICon->StopMovement();
+	}
+	GetCharacterMovement()->DisableMovement();
+
+	// ③ 충돌 끄기: 플레이어가 시체에 막히지 않고, 공격 판정에도 더 이상 걸리지 않게
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	// ④ 죽는 몽타주 재생. 공격 몽타주가 재생 중이었으면 자동으로 끊김
+	//    (몽타주에서 Auto Blend Out을 꺼 뒀으니 마지막 프레임 = 쓰러진 자세로 멈춤)
+	if (DeathMontage)
+	{
+		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+		{
+			AnimInstance->Montage_Play(DeathMontage);
+		}
+	}
+
+	// ⑤ CorpseLifeSpan초 뒤 엔진이 알아서 Destroy (타이머를 직접 만들 필요 없음)
+	SetLifeSpan(CorpseLifeSpan);
 }

@@ -21,6 +21,13 @@ class WAVEBREAKER_API AEnemyCharacter : public ACharacter
 public:
 	AEnemyCharacter();
 
+	/** 데미지를 받으면 엔진이 호출 (플레이어의 ApplyDamage → 여기) */
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
+		class AController* EventInstigator, AActor* DamageCauser) override;
+
+	/** 죽었는지 (플레이어 공격 판정 등 바깥에서 확인용) */
+	bool IsDead() const { return bIsDead; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -60,6 +67,30 @@ protected:
 	bool bIsAttacking = false;
 
 	FTimerHandle AttackCooldownTimer;
+
+	// ── 체력·죽음 ──
+
+	/** 최대 체력 (적 종류별로 BP에서 조절) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float MaxHealth = 100.f;
+
+	/** 현재 체력. 게임이 바꾸는 값이라 BP에서는 읽기만 */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
+	float Health = 0.f;
+
+	/** 죽는 몽타주 (BP에서 AM_Nightmare_Die 지정, Auto Blend Out 끈 것) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+	UAnimMontage* DeathMontage;
+
+	/** 죽고 나서 시체가 사라지기까지 시간(초) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	float CorpseLifeSpan = 5.f;
+
+	/** 한 번 true가 되면 모든 행동(추적·공격·피격)을 막음 */
+	bool bIsDead = false;
+
+	/** 체력이 0이 됐을 때 한 번 호출 */
+	void Die();
 
 	// ── 이벤트 받는 함수 (델리게이트에 등록) ──
 
