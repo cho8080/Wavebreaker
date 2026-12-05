@@ -12,6 +12,7 @@
 
 class UPawnSensingComponent;
 class UAnimMontage;
+class UWidgetComponent;
 
 UCLASS()
 class WAVEBREAKER_API AEnemyCharacter : public ACharacter
@@ -36,6 +37,10 @@ protected:
 	/** 적의 눈. 시야 안에 플레이어가 들어오면 OnSeePawn을 방송 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI")
 	UPawnSensingComponent* PawnSensing;
+
+	/** 머리 위 체력바를 띄우는 컴포넌트. 어떤 WBP를 띄울지(Widget Class)는 BP에서 지정 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UI")
+	UWidgetComponent* HealthBarComponent;
 
 	// ── 설정값 (BP 자식에서 적 종류별로 조절) ──
 
@@ -91,6 +96,9 @@ protected:
 
 	/** 체력이 0이 됐을 때 한 번 호출 */
 	void Die();
+
+	/** 현재 체력 비율을 체력바 위젯에 전달 */
+	void UpdateHealthBar();
 
 	// ── 이벤트 받는 함수 (델리게이트에 등록) ──
 

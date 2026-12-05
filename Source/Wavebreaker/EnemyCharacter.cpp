@@ -11,6 +11,8 @@
 #include "WavebreakerCharacter.h"     // 플레이어 C++ 클래스 (Cast용)
 #include "Components/CapsuleComponent.h"  // 죽을 때 캡슐 충돌 끄기
 #include "Engine/DamageEvents.h"          // FDamageEvent (TakeDamage 매개변수)
+#include "Components/WidgetComponent.h"   // 머리 위 체력바
+#include "EnemyHealthBarWidget.h"         // 체력바 위젯 C++ 부모 (Cast용)
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -21,6 +23,15 @@ AEnemyCharacter::AEnemyCharacter()
 	PawnSensing = CreateDefaultSubobject<UPawnSensingComponent>(TEXT("PawnSensing"));
 	PawnSensing->SightRadius = 2000.f;
 	PawnSensing->SetPeripheralVisionAngle(180.f);   // 반각. 180 = 전방위 (360 넣으면 오히려 거의 못 봄)
+
+	// Components 패널의 [+ Add → Widget]. 캡슐(루트)에 붙여서 적을 따라다니게
+	HealthBarComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("HealthBar"));
+	HealthBarComponent->SetupAttachment(RootComponent);
+	// Screen = 화면에 평평하게 그림 → 카메라가 어디서 봐도 항상 정면, 거리와 상관없이 같은 크기
+	// (World로 하면 3D 판자처럼 그려져서 옆에서 보면 얇아지고 멀면 작아짐)
+	HealthBarComponent->SetWidgetSpace(EWidgetSpace::Screen);
+	HealthBarComponent->SetDrawSize(FVector2D(150.f, 15.f));          // 화면에 그릴 크기(픽셀)
+	HealthBarComponent->SetRelativeLocation(FVector(0.f, 0.f, 150.f)); // 캡슐 중심에서 위로. 덩치마다 BP에서 조절
 
 	// 맵에 놓든 스폰하든 AI 컨트롤러가 자동으로 조종 (없으면 시야 검사도, 이동도 못 함)
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -38,6 +49,9 @@ void AEnemyCharacter::BeginPlay()
 
 	// 시작할 때 체력 가득 (BP에서 MaxHealth를 바꿔도 그 값으로 채워지게 BeginPlay에서)
 	Health = MaxHealth;
+
+	// 위젯은 Super::BeginPlay 안에서 만들어짐 → 그 뒤라서 여기서 꺼낼 수 있음. 시작은 가득 찬 바
+	UpdateHealthBar();
 
 	// 델리게이트 등록은 BeginPlay에서 한 번만 (생성자 X, 여러 번 X → 중복 호출 버그)
 
@@ -195,6 +209,7 @@ float AEnemyCharacter::TakeDamage(float DamageAmount, FDamageEvent const& Damage
 	}
 
 	Health = FMath::Clamp(Health - ActualDamage, 0.f, MaxHealth);
+	UpdateHealthBar();
 
 	// 확인용 화면 출력 (머리 위 체력바가 생기면 지움)
 	if (GEngine)
@@ -231,6 +246,9 @@ void AEnemyCharacter::Die()
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	// 시체 위에 빈 체력바가 떠 있지 않게 숨김
+	HealthBarComponent->SetVisibility(false);
+
 	// ④ 죽는 몽타주 재생. 공격 몽타주가 재생 중이었으면 자동으로 끊김
 	//    (몽타주에서 Auto Blend Out을 꺼 뒀으니 마지막 프레임 = 쓰러진 자세로 멈춤)
 	if (DeathMontage)
@@ -243,4 +261,19 @@ void AEnemyCharacter::Die()
 
 	// ⑤ CorpseLifeSpan초 뒤 엔진이 알아서 Destroy (타이머를 직접 만들 필요 없음)
 	SetLifeSpan(CorpseLifeSpan);
+}
+
+// ─────────────────────────────────────────────
+// 체력바
+// ─────────────────────────────────────────────
+
+void AEnemyCharacter::UpdateHealthBar()
+{
+	// GetUserWidgetObject = 컴포넌트가 만든 WBP 인스턴스. 타입은 UUserWidget이라 우리 클래스로 Cast
+	// (BP에서 Widget Class를 지정 안 했거나 다른 위젯이면 nullptr → 아무것도 안 함)
+	UEnemyHealthBarWidget* HealthBarWidget = Cast<UEnemyHealthBarWidget>(HealthBarComponent->GetUserWidgetObject());
+	if (HealthBarWidget && MaxHealth > 0.f)   // MaxHealth가 0이면 나눗셈 문제 → 방지
+	{
+		HealthBarWidget->SetHealthPercent(Health / MaxHealth);
+	}
 }
