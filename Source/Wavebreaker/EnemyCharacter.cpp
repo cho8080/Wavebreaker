@@ -269,6 +269,26 @@ void AEnemyCharacter::Die()
 
 	// ⑤ CorpseLifeSpan초 뒤 엔진이 알아서 Destroy (타이머를 직접 만들 필요 없음)
 	SetLifeSpan(CorpseLifeSpan);
+
+	// ⑥ "나 죽었어" 방송 → 구독 중인 WaveSpawner가 남은 적 수를 줄임
+	OnEnemyDied.Broadcast(this);
+}
+
+void AEnemyCharacter::StartChasing(APawn* Target)
+{
+	if (bIsDead || Target == nullptr)
+	{
+		return;
+	}
+
+	TargetPlayer = Target;
+
+	// OnSeePawn과 같은 이동 명령. 차이는 "봤을 때"가 아니라 "명령받았을 때" 실행된다는 것뿐
+	// (도착하면 HandleMoveCompleted → Attack 흐름은 그대로)
+	if (AAIController* AICon = Cast<AAIController>(GetController()))
+	{
+		AICon->MoveToActor(Target, AcceptanceRadius, /*bStopOnOverlap*/ true);
+	}
 }
 
 // ─────────────────────────────────────────────

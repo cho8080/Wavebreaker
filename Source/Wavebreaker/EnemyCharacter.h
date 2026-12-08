@@ -13,6 +13,14 @@
 class UPawnSensingComponent;
 class UAnimMontage;
 class UWidgetComponent;
+class AEnemyCharacter;
+
+/**
+ * "적이 죽었다"는 방송. 누가 듣는지는 적이 몰라도 됨 (지금은 WaveSpawner가 구독).
+ * DYNAMIC = AddDynamic·BP 바인딩 가능, MULTICAST = 여러 곳이 동시에 구독 가능.
+ * 매크로는 include 뒤, UCLASS 앞에 둬야 함
+ */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEnemyDied, AEnemyCharacter*, DeadEnemy);
 
 UCLASS()
 class WAVEBREAKER_API AEnemyCharacter : public ACharacter
@@ -28,6 +36,16 @@ public:
 
 	/** 죽었는지 (플레이어 공격 판정 등 바깥에서 확인용) */
 	bool IsDead() const { return bIsDead; }
+
+	/** 죽는 순간 한 번 방송. BlueprintAssignable = BP에서도 이벤트로 받을 수 있음 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat")
+	FOnEnemyDied OnEnemyDied;
+
+	/**
+	 * 눈으로 보지 않아도 바로 쫓아가게 하는 명령.
+	 * 스포너가 시야 밖에서 소환한 적도 곧장 플레이어에게 오게 하려고 씀
+	 */
+	void StartChasing(APawn* Target);
 
 protected:
 	virtual void BeginPlay() override;
