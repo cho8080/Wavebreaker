@@ -86,7 +86,8 @@ void AEnemyCharacter::OnSeePawn(APawn* SeenPawn)
 	// 본 게 플레이어인지 확인 (BP: Cast To BP_ThirdPersonCharacter)
 	// C++은 BP 클래스를 모르므로 BP의 부모인 C++ 클래스로 Cast
 	AWavebreakerCharacter* Player = Cast<AWavebreakerCharacter>(SeenPawn);
-	if (Player == nullptr)
+	// 죽은 플레이어는 쫓지 않음 (시체 주변에 계속 몰려드는 것 방지)
+	if (Player == nullptr || Player->IsDead())
 	{
 		return;
 	}
@@ -118,6 +119,13 @@ void AEnemyCharacter::HandleMoveCompleted(FAIRequestID RequestID, EPathFollowing
 void AEnemyCharacter::Attack()
 {
 	if (bIsDead || bIsAttacking || TargetPlayer == nullptr || AttackMontage == nullptr)
+	{
+		return;
+	}
+
+	// 대상이 이미 죽었으면 휘두르지 않음 (TargetPlayer는 APawn*라서 플레이어 클래스로 Cast해 확인)
+	AWavebreakerCharacter* Player = Cast<AWavebreakerCharacter>(TargetPlayer);
+	if (Player && Player->IsDead())
 	{
 		return;
 	}

@@ -17,6 +17,8 @@
 #include "Engine/World.h"              // OverlapMultiByObjectType, FOverlapResult
 #include "DrawDebugHelpers.h"         // DrawDebugSphere (판정 범위 확인용)
 #include "EnemyCharacter.h"           // 맞은 대상이 적인지 Cast
+#include "Blueprint/UserWidget.h"     // CreateWidget (게임오버 화면)
+#include "TimerManager.h"             // 게임오버 지연 타이머
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -159,7 +161,7 @@ void AWavebreakerCharacter::Attack()
 {
 	// 이미 공격 중이면 무시 (안 막으면 몽타주가 처음부터 다시 재생돼서 동작이 끊김)
 	// 몽타주가 비어 있으면 무시 (BP에서 지정 안 했을 때 크래시 방지)
-	if (bIsAttacking || AttackMontage == nullptr)
+	if (bIsDead || bIsAttacking || AttackMontage == nullptr)
 	{
 		return;
 	}
@@ -247,6 +249,12 @@ void AWavebreakerCharacter::HandleMontageNotifyBegin(FName NotifyName, const FBr
 float AWavebreakerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 	AController* EventInstigator, AActor* DamageCauser)
 {
+	// 이미 죽었으면 더 맞지 않음 (Die가 두 번 불려 게임오버 화면이 두 장 뜨는 것 방지)
+	if (bIsDead)
+	{
+		return 0.f;
+	}
+
 	// 부모 처리 먼저: 실제 적용할 데미지를 계산하고, BP의 Event AnyDamage도 여기서 불림
 	const float ActualDamage = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
 	if (ActualDamage <= 0.f)
@@ -264,5 +272,63 @@ float AWavebreakerCharacter::TakeDamage(float DamageAmount, FDamageEvent const& 
 			FString::Printf(TEXT("Player HP: %.0f"), Health));
 	}
 
+	if (Health <= 0.f)
+	{
+		Die();
+	}
+
 	return ActualDamage;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Death & Game Over
+
+void AWavebreakerCharacter::Die()
+{
+	bIsDead = true;
+
+	// ① 입력 끊기: 이동·카메라·공격 키가 이 캐릭터에 전달되지 않음
+	//    (Move/Look/Attack에 일일이 bIsDead 검사를 넣는 대신 입력 자체를 끊음)
+	APlayerController* PC = Cast<APlayerController>(Controller);
+	if (PC)
+	{
+		DisableInput(PC);
+	}
+
+	// ② 움직임 멈추기: 달리던 속도로 미끄러지지 않게 즉시 정지 → 이동 컴포넌트 정지
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+
+	// ③ 죽는 몽타주 재생. 공격 몽타주가 재생 중이었으면 자동으로 끊김
+	//    (Auto Blend Out을 꺼 뒀으니 쓰러진 자세로 멈춤)
+	if (DeathMontage)
+	{
+		if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+		{
+			AnimInstance->Montage_Play(DeathMontage);
+		}
+	}
+
+	// ④ 쓰러지는 모습을 보여 준 뒤 게임오버 화면 (false = 한 번만)
+	GetWorldTimerManager().SetTimer(GameOverTimer, this, &AWavebreakerCharacter::ShowGameOver, GameOverDelay, false);
+}
+
+void AWavebreakerCharacter::ShowGameOver()
+{
+	APlayerController* PC = Cast<APlayerController>(Controller);
+	if (PC == nullptr || GameOverWidgetClass == nullptr)
+	{
+		return;
+	}
+
+	// 위젯 인스턴스 생성 → 화면에 붙이기 (BP의 Create Widget → Add to Viewport)
+	// 주인을 PC로 정해서, 위젯 안에서 GetOwningPlayer()로 이 PC를 꺼낼 수 있게
+	if (UUserWidget* GameOverWidget = CreateWidget<UUserWidget>(PC, GameOverWidgetClass))
+	{
+		GameOverWidget->AddToViewport();
+	}
+
+	// 마우스로 버튼을 누를 수 있게: 입력은 UI만 받고, 커서 보이기
+	PC->SetInputMode(FInputModeUIOnly());
+	PC->bShowMouseCursor = true;
 }

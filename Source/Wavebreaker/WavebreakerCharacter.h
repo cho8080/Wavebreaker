@@ -48,7 +48,9 @@ public:
 	/** 데미지를 받으면 엔진이 호출 (BP의 Event AnyDamage에 해당) */
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
 		class AController* EventInstigator, AActor* DamageCauser) override;
-	
+
+	/** 죽었는지 (적이 공격·추적을 멈출 때 확인) */
+	bool IsDead() const { return bIsDead; }
 
 protected:
 
@@ -102,7 +104,31 @@ protected:
 	/** 현재 체력. 게임이 바꾸는 값이라 BP에서는 읽기만 */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = Combat)
 	float Health = 0.f;
-			
+
+	// ── 죽음·게임오버 ──
+
+	/** 죽는 몽타주 (BP에서 AM_PlayerDie 지정, Auto Blend Out 끈 것) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Combat)
+	class UAnimMontage* DeathMontage;
+
+	/** 게임오버 화면으로 띄울 WBP (BP에서 WBP_GameOver 지정). 에셋이 아니라 '클래스'를 고르는 거라 TSubclassOf */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = UI)
+	TSubclassOf<class UUserWidget> GameOverWidgetClass;
+
+	/** 죽고 나서 게임오버 화면이 뜨기까지 시간(초). 쓰러지는 모습을 보여 줄 여유 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = UI)
+	float GameOverDelay = 2.f;
+
+	/** 한 번 true가 되면 공격·피격을 막음 */
+	bool bIsDead = false;
+
+	FTimerHandle GameOverTimer;
+
+	/** 체력이 0이 됐을 때 한 번 호출 */
+	void Die();
+
+	/** GameOverDelay초 뒤 타이머가 호출 → 게임오버 화면 띄우기 */
+	void ShowGameOver();
 
 protected:
 	// APawn interface
