@@ -70,6 +70,10 @@ void AWavebreakerCharacter::BeginPlay()
 	// 시작할 때 체력 가득. (생성자가 아니라 여기서 하는 이유: BP에서 MaxHealth를 바꿔도 그 값으로 채워지게)
 	Health = MaxHealth;
 
+	// MaxWalkSpeed: 캐릭터가 걷기·달리기로 낼 수 있는 최고 속도
+	// BP에서 정한 평소 속도를 저장해 둠 → 공격 중에 낮췄다가 끝나면 이 값으로 되돌리려고
+	DefaultMaxWalkSpeed = GetCharacterMovement()->MaxWalkSpeed;
+
 	// "몽타주가 Montage Notify를 지나면 HandleMontageNotifyBegin 불러 줘" (적과 같은 방식)
 	// 생성자가 아니라 BeginPlay: 이때는 메시에 ABP_Clown 인스턴스가 만들어져 있음
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
@@ -145,12 +149,6 @@ void AWavebreakerCharacter::SetupPlayerInputComponent(class UInputComponent* Pla
 
 void AWavebreakerCharacter::Move(const FInputActionValue& Value)
 {
-	// 공격 중에는 이동 입력 무시 (이동 기능 자체를 끄면 루트 모션·중력까지 꺼지므로 입력만 막음)
-	if (bIsAttacking)
-	{
-		return;
-	}
-
 	// input is a Vector2D
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
@@ -209,8 +207,9 @@ void AWavebreakerCharacter::Attack()
 	{
 		bIsAttacking = true;
 
-		// 달리다가 공격하면 이전 속도로 미끄러지므로 즉시 멈춤
-		GetCharacterMovement()->StopMovementImmediately();
+		// 공격 중에는 멈추지 않고 느리게만 이동
+		// MaxWalkSpeed: 최고 이동 속도 → 평소 속도 × 0.6 (AttackMoveSpeedMultiplier)으로 낮춤
+		GetCharacterMovement()->MaxWalkSpeed = DefaultMaxWalkSpeed * AttackMoveSpeedMultiplier;
 
 		// "몽타주가 끝나면 OnAttackMontageEnded 불러 줘" 등록
 		// FOnMontageEnded는 DYNAMIC이 아닌 델리게이트 → AddDynamic이 아니라 BindUObject, UFUNCTION 불필요
@@ -222,8 +221,11 @@ void AWavebreakerCharacter::Attack()
 
 void AWavebreakerCharacter::OnAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	// 끝났든(Completed) 끊겼든(Interrupted) 다시 공격·이동 가능하게
+	// 끝났든(Completed) 끊겼든(Interrupted) 다시 공격 가능하게
 	bIsAttacking = false;
+
+	// 최고 이동 속도를 BeginPlay에서 저장해 둔 평소 속도로 되돌림
+	GetCharacterMovement()->MaxWalkSpeed = DefaultMaxWalkSpeed;
 }
 
 void AWavebreakerCharacter::HandleMontageNotifyBegin(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointPayload)

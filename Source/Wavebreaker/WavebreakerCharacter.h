@@ -66,8 +66,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Combat)
 	class UAnimMontage* AttackMontage;
 
-	/** 공격 중이면 true → 중복 공격과 이동을 막음 */
+	/** 공격 중이면 true → 중복 공격을 막음 (이동은 막지 않고 느리게만 함) */
 	bool bIsAttacking = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Combat)   // BP에서 조절 가능
+	float AttackMoveSpeedMultiplier = 0.6f;                         // 공격 중 이동 속도 배율. 0.6 = 평소의 60% (1.0이면 그대로)
+
+	float DefaultMaxWalkSpeed = 0.f;                                // 평소 이동 속도. 공격이 끝나면 이 값으로 되돌림 (BeginPlay에서 저장)
 
 	/** 마우스 왼쪽 클릭 시 호출 */
 	void Attack();
