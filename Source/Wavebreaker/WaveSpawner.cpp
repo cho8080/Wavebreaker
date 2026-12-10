@@ -36,13 +36,8 @@ void AWaveSpawner::StartNextWave()
 	++CurrentWaveIndex;
 	EnemiesLeftToSpawn = EnemiesPerWave[CurrentWaveIndex];
 
-	// 사람에게 보여 주는 번호는 1부터
+	// 사람에게 보여 주는 번호는 1부터. 화면 표시는 이 방송을 구독한 HUD가 맡음
 	OnWaveStarted.Broadcast(CurrentWaveIndex + 1);
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(-1, 3.f, FColor::Yellow,
-			FString::Printf(TEXT("WAVE %d / %d  (%d마리)"), CurrentWaveIndex + 1, EnemiesPerWave.Num(), EnemiesLeftToSpawn));
-	}
 
 	// 한 마리씩 SpawnInterval초마다 소환 (true = 반복). 다 나오면 SpawnOneEnemy 안에서 멈춤
 	GetWorldTimerManager().SetTimer(SpawnTimer, this, &AWaveSpawner::SpawnOneEnemy, SpawnInterval, true, 0.f);
@@ -102,19 +97,11 @@ void AWaveSpawner::HandleEnemyDied(AEnemyCharacter* DeadEnemy)
 	const bool bHasNextWave = (CurrentWaveIndex + 1) < EnemiesPerWave.Num();
 	if (bHasNextWave)
 	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 3.f, FColor::Green,
-				FString::Printf(TEXT("WAVE %d CLEAR!"), CurrentWaveIndex + 1));
-		}
 		GetWorldTimerManager().SetTimer(WaveTimer, this, &AWaveSpawner::StartNextWave, TimeBetweenWaves, false);
 	}
 	else
 	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Cyan, TEXT("ALL WAVES CLEAR!"));
-		}
+		// 클리어 화면은 이 방송을 구독한 플레이어가 띄움
 		OnAllWavesCleared.Broadcast();
 	}
 }

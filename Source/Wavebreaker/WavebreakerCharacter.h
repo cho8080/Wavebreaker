@@ -130,6 +130,29 @@ protected:
 	/** GameOverDelay초 뒤 타이머가 호출 → 게임오버 화면 띄우기 */
 	void ShowGameOver();
 
+	// ── HUD·클리어 ──
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = UI)   // BP의 Class Defaults에서 지정
+	TSubclassOf<class UUserWidget> WaveHUDWidgetClass;            // 웨이브 표시 HUD로 띄울 WBP (WBP_WaveHUD)
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = UI)   // BP의 Class Defaults에서 지정
+	TSubclassOf<class UUserWidget> ClearWidgetClass;              // 클리어 화면으로 띄울 WBP (WBP_Clear, 부모는 GameOverWidget)
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = UI)      // BP·레벨 배치본 어디서든 조절
+	float ClearDelay = 1.5f;                                      // 마지막 웨이브를 깬 뒤 클리어 화면까지 기다리는 시간(초)
+
+	UPROPERTY()                                                   // 에디터엔 안 보이지만, GC가 이 포인터를 알게 해서 쓰는 동안 위젯이 지워지지 않게
+	class UUserWidget* WaveHUDWidget;                             // 지금 화면에 붙어 있는 HUD (결과 화면이 뜰 때 떼어 내려고 기억)
+
+	FTimerHandle ClearTimer;                                      // 클리어 화면 타이머의 번호표 (SetTimer가 번호를 적어 줌)
+
+	UFUNCTION()                                                   // AddDynamic으로 묶으려면 필수
+	void HandleAllWavesCleared();                                 // 스포너의 "전부 클리어" 방송을 받는 함수
+
+	void ShowClear();                                             // 타이머가 호출 → 클리어 화면 띄우기
+
+	void ShowResultScreen(TSubclassOf<class UUserWidget> WidgetClass);  // 게임오버·클리어 공용: 결과 화면을 띄우고 마우스 입력으로 전환
+
 protected:
 	// APawn interface
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;

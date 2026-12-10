@@ -29,6 +29,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Wave")
 	FOnAllWavesCleared OnAllWavesCleared;
 
+	/** 전체 웨이브 수 (HUD의 "WAVE 2 / 3"에서 뒤쪽 숫자) */
+	int32 GetTotalWaves() const { return EnemiesPerWave.Num(); }   // 웨이브별 마릿수 배열의 원소 개수 = 웨이브 수. const = 값을 바꾸지 않는 함수
+
 protected:
 	virtual void BeginPlay() override;
 

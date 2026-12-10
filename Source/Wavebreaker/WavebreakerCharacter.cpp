@@ -19,6 +19,7 @@
 #include "EnemyCharacter.h"           // 맞은 대상이 적인지 Cast
 #include "Blueprint/UserWidget.h"     // CreateWidget (게임오버 화면)
 #include "TimerManager.h"             // 게임오버 지연 타이머
+#include "WaveSpawner.h"               // 마지막 웨이브 클리어 방송 구독
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -83,6 +84,36 @@ void AWavebreakerCharacter::BeginPlay()
 		{
 			Subsystem->AddMappingContext(DefaultMappingContext, 0);
 		}
+
+		// ── 웨이브 표시 HUD ──
+		if (WaveHUDWidgetClass)           // BP에서 WBP_WaveHUD를 지정했을 때만
+		{
+			// CreateWidget: 위젯을 실제로 만듦 (BP의 Create Widget). 만들기만 하고 화면엔 아직 안 붙음
+			// PlayerController: 주인 = 이 플레이어의 컨트롤러 / WaveHUDWidgetClass: 만들 위젯 = WBP_WaveHUD
+			// 나중에 결과 화면이 뜰 때 떼어 내려고 멤버 변수 WaveHUDWidget에 저장
+			WaveHUDWidget = CreateWidget<UUserWidget>(PlayerController, WaveHUDWidgetClass);
+
+			if (WaveHUDWidget)            // 생성에 성공했으면
+			{
+				// AddToViewport: 화면에 붙여서 보이게 함
+				// 글씨 바꾸기는 HUD 위젯이 스포너 방송을 직접 구독해서 처리 (캐릭터는 붙이기만)
+				WaveHUDWidget->AddToViewport();
+			}
+		}
+	}
+
+	// ── 마지막 웨이브 클리어 방송 구독 ──
+
+	// GetActorOfClass: 레벨에 놓인 액터 중 해당 클래스인 것을 처음 하나 찾아 줌 (없으면 nullptr)
+	// this: 이 캐릭터가 있는 레벨에서 / AWaveSpawner::StaticClass(): 웨이브 스포너를 찾아라
+	AActor* FoundActor = UGameplayStatics::GetActorOfClass(this, AWaveSpawner::StaticClass());
+
+	// Cast: AActor*를 스포너 타입으로 바꿈. 스포너가 아니거나 못 찾았으면 nullptr라 if를 건너뜀
+	if (AWaveSpawner* Spawner = Cast<AWaveSpawner>(FoundActor))
+	{
+		// AddDynamic: 스포너의 "전부 클리어" 방송에 등록
+		// this, &AWavebreakerCharacter::HandleAllWavesCleared: 방송이 오면 이 캐릭터의 HandleAllWavesCleared를 불러 줘
+		Spawner->OnAllWavesCleared.AddDynamic(this, &AWavebreakerCharacter::HandleAllWavesCleared);
 	}
 }
 
@@ -315,20 +346,61 @@ void AWavebreakerCharacter::Die()
 
 void AWavebreakerCharacter::ShowGameOver()
 {
-	APlayerController* PC = Cast<APlayerController>(Controller);
-	if (PC == nullptr || GameOverWidgetClass == nullptr)
+	ShowResultScreen(GameOverWidgetClass);   // 아래 공용 함수에 게임오버 화면(WBP_GameOver)을 넘겨서 띄움
+}
+
+void AWavebreakerCharacter::HandleAllWavesCleared()
+{
+	// SetTimer: 일정 시간 뒤에 함수를 부르도록 예약
+	// ClearTimer: 타이머 번호표 (예약하면 여기에 번호가 적힘) / this, &AWavebreakerCharacter::ShowClear: 이 캐릭터의 ShowClear를 불러 줘
+	// ClearDelay: 1.5초 뒤에 (마지막 적이 쓰러지는 모습을 보여 줄 여유) / false: 한 번만
+	GetWorldTimerManager().SetTimer(ClearTimer, this, &AWavebreakerCharacter::ShowClear, ClearDelay, false);
+}
+
+void AWavebreakerCharacter::ShowClear()
+{
+	if (bIsDead)                          // 이미 죽었으면 (게임오버 화면이 떴거나 뜰 예정)
 	{
-		return;
+		return;                           // 클리어 화면은 띄우지 않음 → 결과 화면 두 장 겹침 방지
 	}
 
-	// 위젯 인스턴스 생성 → 화면에 붙이기 (BP의 Create Widget → Add to Viewport)
-	// 주인을 PC로 정해서, 위젯 안에서 GetOwningPlayer()로 이 PC를 꺼낼 수 있게
-	if (UUserWidget* GameOverWidget = CreateWidget<UUserWidget>(PC, GameOverWidgetClass))
+	// Cast: 이 캐릭터를 조종하는 컨트롤러를 PlayerController 타입으로 바꿈
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
 	{
-		GameOverWidget->AddToViewport();
+		// DisableInput: 이 플레이어(PC)의 입력이 캐릭터에 전달되지 않게 끊음 → 클리어 화면 뒤에서 못 움직이게
+		DisableInput(PC);
 	}
 
-	// 마우스로 버튼을 누를 수 있게: 입력은 UI만 받고, 커서 보이기
+	ShowResultScreen(ClearWidgetClass);   // 공용 함수에 클리어 화면(WBP_Clear)을 넘겨서 띄움
+}
+
+void AWavebreakerCharacter::ShowResultScreen(TSubclassOf<UUserWidget> WidgetClass)   // WidgetClass: 띄울 결과 화면 (게임오버 또는 클리어)
+{
+	APlayerController* PC = Cast<APlayerController>(Controller);   // 내 컨트롤러를 PlayerController로 (아니면 nullptr)
+	if (PC == nullptr || WidgetClass == nullptr)                  // 컨트롤러가 없거나 BP에서 위젯을 지정 안 했으면
+	{
+		return;                                                   // 띄울 수 없으니 끝
+	}
+
+	if (WaveHUDWidget)                    // 웨이브 HUD가 화면에 붙어 있으면
+	{
+		// RemoveFromParent: 위젯을 화면에서 떼어 냄 (AddToViewport의 반대) → 결과 화면과 HUD 글씨가 겹치지 않게
+		WaveHUDWidget->RemoveFromParent();
+
+		WaveHUDWidget = nullptr;          // 떼어 낸 위젯을 더 이상 가리키지 않게 비움
+	}
+
+	// CreateWidget: 결과 화면 위젯을 만듦. PC를 주인으로 → 위젯의 버튼에서 GetOwningPlayer()로 이 PC를 꺼냄
+	UUserWidget* ResultWidget = CreateWidget<UUserWidget>(PC, WidgetClass);
+	if (ResultWidget)                     // 생성에 성공했으면
+	{
+		ResultWidget->AddToViewport();    // 화면에 붙이기
+	}
+
+	// SetInputMode: 입력을 누가 받을지 정함
+	// FInputModeUIOnly: UI만 받음 → 마우스가 카메라를 돌리지 않고 버튼 클릭에 쓰임
 	PC->SetInputMode(FInputModeUIOnly());
+
+	// bShowMouseCursor = true: 마우스 커서 보이기
 	PC->bShowMouseCursor = true;
 }
